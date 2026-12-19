@@ -227,6 +227,7 @@ function renderHist(){
     <div class="m">${esc(h.date)} · ${esc(h.mds)} · ${(h.items||[]).filter(i=>i.available).length} produk ada · order ${(h.items||[]).reduce((s,i)=>s+(i.order||0),0)}${(h.items||[]).some(i=>i.subtotal)?' · '+rp((h.items||[]).reduce((s,i)=>s+(i.subtotal||0),0)):''}</div>
     ${h.notes?`<div class="m">📝 ${esc(h.notes)}</div>`:''}
   </div>`).join(''):'<div class="empty">Belum ada visit</div>';
+  vmDraw();
 }
 let unsub=null;
 function loadHist(){
@@ -406,7 +407,61 @@ function renderOutlets(){
     <button class="o-b dark" data-visit="${OUTLETS.indexOf(o)}" title="Visit">✍️</button>
   </div>`).join('')+'</div>':'<div class="empty">Tidak ada outlet</div>';
 }
-$('oq').oninput=renderOutlets;
+
+const _k=s=>{let h=5381;for(const c of s)h=((h<<5)+h+c.charCodeAt(0))>>>0;return h;};
+let VMW=null,VM=null,VML=null;
+const VM_GYM='<svg viewBox="0 0 24 24"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>';
+const VM_HOTEL='<svg viewBox="0 0 24 24"><path d="M4 20V5h10v15M14 20h6V11h-6M7.5 9h3M7.5 13h3M7.5 17h3M3 20h18"/></svg>';
+const vmHas=h=>(h.items||[]).some(i=>i.available||i.order>0);
+const vmOn=()=>_k($('oq').value.trim().toLowerCase())===2090069583;
+function vmCss(){
+  if(document.getElementById('vmcss'))return;
+  const l=document.createElement('link');l.rel='stylesheet';l.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css';document.head.appendChild(l);
+  const st=document.createElement('style');st.id='vmcss';st.textContent='.vmap{height:340px;border-radius:14px;border:1px solid var(--border);box-shadow:var(--sh);overflow:hidden;margin:10px 0 6px;background:#e8eeea}.vmk{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}.vmk.g{background:#16a34a}.vmk.r{background:#dc2626}.vmk svg{width:19px;height:19px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.vleg{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--t2);margin:0 2px 10px;align-items:center}.vleg span{display:inline-flex;align-items:center;gap:5px}.vleg i{width:12px;height:12px;border-radius:50%;display:inline-block}';
+  document.head.appendChild(st);
+}
+async function vmSync(){
+  if(!vmOn()){if(VMW)VMW.style.display='none';return;}
+  vmCss();
+  if(!VMW){
+    VMW=document.createElement('div');
+    VMW.innerHTML='<div class="vmap"></div><div class="vleg"><span><i style="background:#16a34a"></i> Ada produk</span><span><i style="background:#dc2626"></i> Tidak ada produk</span><span class="vn"></span></div>';
+    $('oq').insertAdjacentElement('afterend',VMW);
+  }
+  VMW.style.display='';
+  loadHist();
+  try{await loadScript('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js');}catch(e){return;}
+  vmDraw();
+}
+function vmDraw(){
+  if(!VMW||VMW.style.display==='none'||typeof L==='undefined')return;
+  const el=VMW.querySelector('.vmap');
+  if(!VM){
+    VM=L.map(el,{zoomSnap:.5}).setView([-5.147,119.43],12);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(VM);
+    VML=L.layerGroup().addTo(VM);
+  }
+  VML.clearLayers();
+  const seen=new Map();let none=0;
+  HIST.forEach(h=>{
+    const g=h.gps;if(!g||g.lat==null||g.lng==null){none++;return;}
+    const k=(h.outlet||'').trim().toLowerCase()+'|'+Number(g.lat).toFixed(4)+','+Number(g.lng).toFixed(4);
+    if(!seen.has(k))seen.set(k,{latest:h,n:0});seen.get(k).n++;
+  });
+  const pts=[];
+  seen.forEach(({latest:h,n})=>{
+    const ok=vmHas(h),ico=h.channel==='horeka'?VM_HOTEL:VM_GYM,items=(h.items||[]).filter(i=>i.available||i.order>0);
+    L.marker([h.gps.lat,h.gps.lng],{icon:L.divIcon({className:'',html:`<div class="vmk ${ok?'g':'r'}">${ico}</div>`,iconSize:[34,34],iconAnchor:[17,17],popupAnchor:[0,-16]})})
+      .bindPopup(`<b>${esc(h.outlet)}</b><br>${esc(label(CHANNELS,h.channel))} · ${esc(label(ACTIVITIES,h.activity))}<br>${esc(h.date)} · ${esc(h.mds)}<br>`+
+        (ok?`<span style="color:#15803d;font-weight:700">Ada produk (${items.length})</span>${items.slice(0,6).map(i=>'<br>• '+esc(i.name)+(i.order?' x'+i.order:'')).join('')}${items.length>6?'<br>…':''}`:'<span style="color:#b91c1c;font-weight:700">Tidak ada produk</span>')+(n>1?`<br><span style="color:#64748b">${n}x visit tercatat</span>`:''))
+      .addTo(VML);pts.push([h.gps.lat,h.gps.lng]);
+  });
+  VMW.querySelector('.vn').textContent=`${seen.size} outlet${none?` · ${none} visit tanpa GPS`:''}`;
+  const fit=()=>{VM.invalidateSize();if(pts.length)VM.fitBounds(pts,{padding:[30,30],maxZoom:16});};
+  fit();setTimeout(fit,150);
+}
+$('oq').autocomplete='off';$('oq').value='';
+$('oq').oninput=()=>{renderOutlets();vmSync();};
 O.sort='rv';
 function distKm(a,b){const R=6371,r=x=>x*Math.PI/180,dLa=r(b.lat-a.lat),dLo=r(b.lng-a.lng);const h=Math.sin(dLa/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(h));}
 const fmtKm=d=>d<1?Math.round(d*1000)+' m':d.toFixed(1).replace('.',',')+' km';
@@ -426,6 +481,7 @@ $('oList').onclick=e=>{const b=e.target.closest('[data-visit]');if(!b)return;con
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));
   const tab=t.dataset.tab;
+  if(tab!=='list'&&vmOn()){$('oq').value='';renderOutlets();vmSync();}
   ['form','hist','list','mon'].forEach(v=>$('v-'+v).classList.toggle('hidden',tab!==v));
   $('foot').classList.toggle('hidden',tab!=='form');
   if(tab==='hist')loadHist();
