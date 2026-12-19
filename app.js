@@ -227,6 +227,41 @@ function renderHist(){
     <div class="m">${esc(h.date)} · ${esc(h.mds)} · ${(h.items||[]).filter(i=>i.available).length} produk ada · order ${(h.items||[]).reduce((s,i)=>s+(i.order||0),0)}${(h.items||[]).some(i=>i.subtotal)?' · '+rp((h.items||[]).reduce((s,i)=>s+(i.subtotal||0),0)):''}</div>
     ${h.notes?`<div class="m">📝 ${esc(h.notes)}</div>`:''}
   </div>`).join(''):'<div class="empty">Belum ada visit</div>';
+  renderMap();
+}
+// ── peta history visit (OpenStreetMap): hijau = ada produk, merah = tidak ada; ikon barbel = gym, hotel = horeka ──
+const ICON_GYM='<svg viewBox="0 0 24 24"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>';
+const ICON_HOTEL='<svg viewBox="0 0 24 24"><path d="M4 20V5h10v15M14 20h6V11h-6M7.5 9h3M7.5 13h3M7.5 17h3M3 20h18"/></svg>';
+let HMAP=null,HLAYER=null;
+function hasProduct(h){return (h.items||[]).some(i=>i.available||i.order>0);}
+function renderMap(){
+  const el=$('hMap');if(!el||typeof L==='undefined')return;
+  if(!HMAP){
+    HMAP=L.map(el,{zoomSnap:.5}).setView([-5.147,119.43],12);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(HMAP);
+    HLAYER=L.layerGroup().addTo(HMAP);
+  }
+  HLAYER.clearLayers();
+  // satu titik per outlet: visit terbaru yang menentukan warna (HIST sudah urut terbaru di atas)
+  const seen=new Map();let noGps=0;
+  rows().forEach(h=>{
+    const g=h.gps;if(!g||g.lat==null||g.lng==null){noGps++;return;}
+    const k=(h.outlet||'').trim().toLowerCase()+'|'+Number(g.lat).toFixed(4)+','+Number(g.lng).toFixed(4);
+    if(!seen.has(k))seen.set(k,{latest:h,all:[]});seen.get(k).all.push(h);
+  });
+  const pts=[];
+  seen.forEach(({latest:h,all})=>{
+    const ok=hasProduct(h),ico=h.channel==='horeka'?ICON_HOTEL:ICON_GYM;
+    const m=L.marker([h.gps.lat,h.gps.lng],{icon:L.divIcon({className:'',html:`<div class="mk ${ok?'g':'r'}">${ico}</div>`,iconSize:[34,34],iconAnchor:[17,17],popupAnchor:[0,-16]})});
+    const items=(h.items||[]).filter(i=>i.available||i.order>0);
+    m.bindPopup(`<b>${esc(h.outlet)}</b><br>${esc(label(CHANNELS,h.channel))} · ${esc(label(ACTIVITIES,h.activity))}<br>${esc(h.date)} · ${esc(h.mds)}<br>`+
+      (ok?`<span style="color:#15803d;font-weight:700">Ada produk (${items.length})</span>${items.slice(0,6).map(i=>'<br>• '+esc(i.name)+(i.order?' x'+i.order:'')).join('')}${items.length>6?'<br>…':''}`:'<span style="color:#b91c1c;font-weight:700">Tidak ada produk</span>')+
+      (all.length>1?`<br><span style="color:#64748b">${all.length}x visit tercatat</span>`:''));
+    m.addTo(HLAYER);pts.push([h.gps.lat,h.gps.lng]);
+  });
+  $('hMapN').textContent=`${seen.size} outlet di peta${noGps?` · ${noGps} visit tanpa GPS`:''}`;
+  if(pts.length)HMAP.fitBounds(pts,{padding:[30,30],maxZoom:16});
+  setTimeout(()=>HMAP.invalidateSize(),60);
 }
 let unsub=null;
 function loadHist(){
@@ -428,7 +463,7 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   const tab=t.dataset.tab;
   ['form','hist','list','mon'].forEach(v=>$('v-'+v).classList.toggle('hidden',tab!==v));
   $('foot').classList.toggle('hidden',tab!=='form');
-  if(tab==='hist')loadHist();
+  if(tab==='hist'){loadHist();if(HIST.length)setTimeout(renderMap,50);}
   if(tab==='list')renderOutlets();
   window.scrollTo(0,0);
   if(tab==='mon')loadMon();
