@@ -409,39 +409,45 @@ function renderOutlets(){
 }
 
 const _k=s=>{let h=5381;for(const c of s)h=((h<<5)+h+c.charCodeAt(0))>>>0;return h;};
-let VMW=null,VM=null,VML=null;
+let VMW=null,VM=null,VML=null,VKM=null,VKL=null;
 const VM_GYM='<svg viewBox="0 0 24 24"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>';
 const VM_HOTEL='<svg viewBox="0 0 24 24"><path d="M4 20V5h10v15M14 20h6V11h-6M7.5 9h3M7.5 13h3M7.5 17h3M3 20h18"/></svg>';
 const vmHas=h=>(h.items||[]).some(i=>i.available||i.order>0);
 const vmOn=()=>_k($('oq').value.trim().toLowerCase())===2090069583;
+const vmHist=()=>!$('v-hist').classList.contains('hidden');
 function vmCss(){
   if(document.getElementById('vmcss'))return;
   const l=document.createElement('link');l.rel='stylesheet';l.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css';document.head.appendChild(l);
-  const st=document.createElement('style');st.id='vmcss';st.textContent='.vmap{height:340px;border-radius:14px;border:1px solid var(--border);box-shadow:var(--sh);overflow:hidden;margin:10px 0 6px;background:#e8eeea}.vmk{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}.vmk.g{background:#16a34a}.vmk.r{background:#dc2626}.vmk svg{width:19px;height:19px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.vleg{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--t2);margin:0 2px 10px;align-items:center}.vleg span{display:inline-flex;align-items:center;gap:5px}.vleg i{width:12px;height:12px;border-radius:50%;display:inline-block}';
+  const st=document.createElement('style');st.id='vmcss';st.textContent='.vmap{height:340px;border-radius:14px;border:1px solid var(--border);box-shadow:var(--sh);overflow:hidden;margin:10px 0 6px;background:#e8eeea}.vmk{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}.vmk.g{background:#16a34a}.vmk.r{background:#dc2626}.vmk svg{width:19px;height:19px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.vleg{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--t2);margin:0 2px 10px;align-items:center}.vleg span{display:inline-flex;align-items:center;gap:5px}.vleg i{width:12px;height:12px;border-radius:50%;display:inline-block}.vkb{border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:11px;border:2.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);text-align:center;line-height:1.05}.vkb.g{background:#16a34a}.vkb.r{background:#dc2626}.vkb.n{background:#94a3b8}.vktb{width:100%;border-collapse:collapse;font-size:12px}.vktb th,.vktb td{padding:6px 8px;border-bottom:1px solid var(--border);text-align:center}.vktb th:first-child,.vktb td:first-child{text-align:left}.vktb th{color:var(--t3);font-size:11px}';
   document.head.appendChild(st);
 }
 async function vmSync(){
   if(!vmOn()){if(VMW)VMW.style.display='none';return;}
+  loadHist();
+  if(!vmHist())return;
   vmCss();
   if(!VMW){
     VMW=document.createElement('div');
-    VMW.innerHTML='<div class="vmap"></div><div class="vleg"><span><i style="background:#16a34a"></i> Ada produk</span><span><i style="background:#dc2626"></i> Tidak ada produk</span><span class="vn"></span></div>';
-    $('oq').insertAdjacentElement('afterend',VMW);
+    VMW.innerHTML='<div class="sec">Peta Visit</div><div class="vmap vv"></div><div class="vleg"><span><i style="background:#16a34a"></i> Ada produk</span><span><i style="background:#dc2626"></i> Tidak ada produk</span><span class="vn"></span></div>'+
+      '<div class="sec">Per Kecamatan</div><div class="vmap vk"></div><div class="vleg"><span><i style="background:#16a34a"></i> Mayoritas outlet divisit ada produk</span><span><i style="background:#dc2626"></i> Mayoritas tidak ada produk</span><span><i style="background:#94a3b8"></i> Belum ada visit</span><span>angka = outlet divisit / total outlet</span></div>'+
+      '<div class="card" style="padding:6px 8px;margin-bottom:10px;overflow-x:auto"><table class="vktb"></table></div>';
+    $('hCount').insertAdjacentElement('beforebegin',VMW);
   }
   VMW.style.display='';
-  loadHist();
   try{await loadScript('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js');}catch(e){return;}
   vmDraw();
 }
+function vmNear(g){
+  let best=null,bd=1e9;
+  window.OUTLETS.forEach(o=>{if(!o.kec||o.lat==null||o.lng==null)return;const d=distKm({lat:g.lat,lng:g.lng},{lat:o.lat,lng:o.lng});if(d<bd){bd=d;best=o;}});
+  return best?best.kec:'';
+}
 function vmDraw(){
-  if(!VMW||VMW.style.display==='none'||typeof L==='undefined')return;
-  const el=VMW.querySelector('.vmap');
-  if(!VM){
-    VM=L.map(el,{zoomSnap:.5}).setView([-5.147,119.43],12);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(VM);
-    VML=L.layerGroup().addTo(VM);
-  }
-  VML.clearLayers();
+  if(!VMW||VMW.style.display==='none'||typeof L==='undefined'||!vmHist())return;
+  const base=(el,z)=>{const m=L.map(el,{zoomSnap:.5}).setView([-5.147,119.43],z);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(m);return m;};
+  if(!VM){VM=base(VMW.querySelector('.vv'),12);VML=L.layerGroup().addTo(VM);}
+  if(!VKM){VKM=base(VMW.querySelector('.vk'),11);VKL=L.layerGroup().addTo(VKM);}
+  VML.clearLayers();VKL.clearLayers();
   const seen=new Map();let none=0;
   HIST.forEach(h=>{
     const g=h.gps;if(!g||g.lat==null||g.lng==null){none++;return;}
@@ -457,7 +463,20 @@ function vmDraw(){
       .addTo(VML);pts.push([h.gps.lat,h.gps.lng]);
   });
   VMW.querySelector('.vn').textContent=`${seen.size} outlet${none?` · ${none} visit tanpa GPS`:''}`;
-  const fit=()=>{VM.invalidateSize();if(pts.length)VM.fitBounds(pts,{padding:[30,30],maxZoom:16});};
+  // per kecamatan: outlet divisit / total outlet, kecamatan visit = outlet terdekat di List Outlet
+  const K={};
+  window.OUTLETS.forEach(o=>{if(!o.kec)return;const k=K[o.kec]||(K[o.kec]={n:o.kec,tot:0,geo:0,la:0,lo:0,out:new Map()});k.tot++;if(o.lat!=null&&o.lng!=null){k.geo++;k.la+=o.lat;k.lo+=o.lng;}});
+  seen.forEach(({latest:h},key)=>{const k=K[vmNear(h.gps)];if(k)k.out.set(key,{n:h.outlet,ok:vmHas(h)});});
+  const list=Object.values(K).filter(k=>k.geo>0).sort((a,b)=>b.out.size-a.out.size||b.tot-a.tot),kp=[];
+  list.forEach(k=>{
+    const v=[...k.out.values()],ok=v.filter(x=>x.ok).length,no=v.length-ok;
+    const cls=!v.length?'n':(ok*2>=v.length?'g':'r'),sz=Math.round(34+Math.sqrt(k.tot)*3.2);
+    L.marker([k.la/k.geo,k.lo/k.geo],{icon:L.divIcon({className:'',html:`<div class="vkb ${cls}" style="width:${sz}px;height:${sz}px">${v.length}/${k.tot}</div>`,iconSize:[sz,sz],iconAnchor:[sz/2,sz/2],popupAnchor:[0,-sz/2]})})
+      .bindPopup(`<b>${esc(k.n)}</b><br>${v.length} dari ${k.tot} outlet sudah divisit<br><span style="color:#15803d">Ada produk: ${ok}</span> · <span style="color:#b91c1c">Tidak ada: ${no}</span>`+(v.length?'<br>'+v.slice(0,12).map(x=>`<span style="color:${x.ok?'#15803d':'#b91c1c'}">●</span> ${esc(x.n)}`).join('<br>')+(v.length>12?'<br>…':''):''))
+      .addTo(VKL);kp.push([k.la/k.geo,k.lo/k.geo]);
+  });
+  VMW.querySelector('.vktb').innerHTML='<tr><th>Kecamatan</th><th>Total outlet</th><th>Divisit</th><th>Ada produk</th><th>Tidak ada</th></tr>'+list.map(k=>{const v=[...k.out.values()],ok=v.filter(x=>x.ok).length;return `<tr><td>${esc(k.n)}</td><td>${k.tot}</td><td>${v.length}</td><td style="color:#15803d;font-weight:700">${ok}</td><td style="color:#b91c1c;font-weight:700">${v.length-ok}</td></tr>`;}).join('');
+  const fit=()=>{VM.invalidateSize();VKM.invalidateSize();if(pts.length)VM.fitBounds(pts,{padding:[30,30],maxZoom:16});if(kp.length)VKM.fitBounds(kp,{padding:[30,30],maxZoom:13});};
   fit();setTimeout(fit,150);
 }
 $('oq').autocomplete='off';$('oq').value='';
@@ -481,10 +500,10 @@ $('oList').onclick=e=>{const b=e.target.closest('[data-visit]');if(!b)return;con
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));
   const tab=t.dataset.tab;
-  if(tab!=='list'&&vmOn()){$('oq').value='';renderOutlets();vmSync();}
   ['form','hist','list','mon'].forEach(v=>$('v-'+v).classList.toggle('hidden',tab!==v));
   $('foot').classList.toggle('hidden',tab!=='form');
-  if(tab==='hist')loadHist();
+  if(tab==='hist'){loadHist();}
+  vmSync();
   if(tab==='list')renderOutlets();
   window.scrollTo(0,0);
   if(tab==='mon')loadMon();
